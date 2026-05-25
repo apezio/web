@@ -698,6 +698,46 @@ function toggleBoxCollapse(box, expand = true) {
   }
 }
 
+// Fetch the client descriptions (comments) from the /clients endpoint (the same
+// data as the Clients settings page) and build a lookup keyed by lower-cased IP
+// or hostname. Clients defined by MAC address never match an IP/hostname
+// directly, so each is additionally resolved to its current IP(s)/hostname(s)
+// via /network/devices and keyed under those too. Calls cb(comments) when ready.
+function getClientComments(apiUrl, cb) {
+  $.getJSON(apiUrl + "/clients", data => {
+    const comments = {};
+    const macComments = {};
+    const macRe = /^([\da-f]{2}:){5}[\da-f]{2}$/iu;
+    for (const client of data.clients) {
+      if (client.comment !== null && client.comment !== "") {
+        const id = client.client.toLowerCase();
+        comments[id] = client.comment;
+        if (macRe.test(id)) {
+          macComments[id] = client.comment;
+        }
+      }
+    }
+
+    const done = () => cb(comments);
+    if (Object.keys(macComments).length > 0) {
+      $.getJSON(apiUrl + "/network/devices", netData => {
+        for (const device of netData.devices) {
+          const mac = (device.hwaddr || "").toLowerCase();
+          if (!(mac in macComments)) continue;
+          for (const entry of device.ips || []) {
+            if (entry.ip) comments[entry.ip.toLowerCase()] = macComments[mac];
+            if (entry.name) comments[entry.name.toLowerCase()] = macComments[mac];
+          }
+        }
+
+        done();
+      }).fail(done);
+    } else {
+      done();
+    }
+  });
+}
+
 globalThis.utils = (function () {
   return {
     escapeHtml,
@@ -734,5 +774,6 @@ globalThis.utils = (function () {
     setInter,
     toggleBoxCollapse,
     base64ToString,
+    getClientComments,
   };
 })();

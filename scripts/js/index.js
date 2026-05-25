@@ -13,6 +13,11 @@
 let timeLineChart;
 let clientsChart;
 let queryTypePieChart;
+
+// Map of client identifier (lower-cased IP or hostname) -> description/comment,
+// populated from the /clients endpoint. Used to label clients that have no
+// hostname in the Top Clients tables.
+let clientComments = {};
 let forwardDestinationPieChart;
 let privacyLevel = 0;
 
@@ -331,7 +336,13 @@ function updateTopClientsTable(blocked) {
     for (const client of data.clients) {
       // Sanitize client
       let clientname = client.name;
-      if (clientname.length === 0) clientname = client.ip;
+      if (clientname.length === 0) {
+        // No hostname: show the description as "Description (IP)" if one is
+        // configured, otherwise the bare IP (previous behaviour).
+        const comment = clientComments[client.ip.toLowerCase()];
+        clientname = comment ? comment + " (" + client.ip + ")" : client.ip;
+      }
+
       url =
         '<a href="queries?client_ip=' +
         encodeURIComponent(client.ip) +
@@ -830,6 +841,14 @@ $(() => {
   initPrivacyLevel().then(() => {
     // After privacy level is initialized, load the top lists
     updateTopLists();
+
+    // Fetch client descriptions in the background; once available, re-render the
+    // client tables so clients without a hostname show their description.
+    utils.getClientComments(document.body.dataset.apiurl, comments => {
+      clientComments = comments;
+      updateTopClientsTable(true);
+      updateTopClientsTable(false);
+    });
   });
 
   $("#queryOverTimeChart").on("click", evt => {
